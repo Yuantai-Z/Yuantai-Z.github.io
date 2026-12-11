@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gallery · Yuantai Zhang</title>
+  <meta name="description" content="Photographs by Yuantai Zhang.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📷</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
+  <style>:root { --measure: 1240px; }</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="wrap">
+    <a class="brand" href="index.html">Yuantai Zhang</a>
+    <ul>
+      <li><a href="index.html#publications">Publications</a></li>
+      <li><a href="index.html#experience">Education</a></li>
+      <li><a href="index.html#gallery">Gallery</a></li>
+      <li><a href="index.html#service">Service</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main class="wrap">
+  <header class="card gallery-head">
+    <h1>Through the Lens</h1>
+  </header>
+  <div class="mosaic-wrap"><div class="mosaic" id="grid"></div></div>
+  <p class="empty" id="empty" hidden>No photos yet.</p>
+</main>
+
+<div class="lightbox" id="lb" role="dialog" aria-modal="true" aria-label="Photo viewer">
+  <div class="stage">
+    <img id="lb-img" alt="">
+    <button class="prev" id="lb-prev" aria-label="Previous photo">‹</button>
+    <button class="next" id="lb-next" aria-label="Next photo">›</button>
+    <button class="close" id="lb-close" aria-label="Close">×</button>
+  </div>
+  <div class="meta">
+    <div><strong id="lb-title"></strong></div>
+    <div class="exif" id="lb-exif"></div>
+  </div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Yuantai Zhang · Photos may not be reused without permission.</span>
+    <span><a href="index.html">← Back to home</a></span>
+  </div>
+</footer>
+
+<script src="assets/js/photos.js"></script>
+<script>
+(() => {
+  const photos = window.PHOTOS || [];
+  const grid = document.getElementById('grid');
+  let shown = photos;
+  let current = -1;
+
+  function render(list) {
+    shown = list;
+    grid.innerHTML = '';
+    document.getElementById('empty').hidden = list.length > 0;
+    list.forEach((p, i) => {
+      const f = document.createElement('figure');
+      f.tabIndex = 0;
+      f.id = p.id;
+      // Mosaic: tiles span grid cells by shape so portrait and landscape photos get a
+      // similar area; the grid packs them freely (grid-auto-flow: dense).
+      f.dataset.ar = p.w && p.h ? p.w / p.h : 1.5;
+      f.innerHTML = `<img src="${p.thumb}" alt="${p.title || ''}" loading="lazy">
+        <figcaption>${p.title || ''}</figcaption>`;
+      f.onclick = () => open(i);
+      f.onkeydown = e => { if (e.key === 'Enter') open(i); };
+      grid.appendChild(f);
+    });
+    pack();
+  }
+
+  // Mosaic packer. Each tile gets a cell size by its shape, so portraits get about
+  // as much area as landscapes. Tiles are placed first-fit in order; each has two
+  // size options, and a fixed-seed search keeps the gap-free layout that crops the
+  // thumbnails least. The viewer always shows the full photo.
+  const narrow = matchMedia('(max-width: 600px)');
+  function options(ar, cols) {
+    if (ar >= 1.7) return [[4, 2], [6, 3]];
+    if (ar >= 1.2) return [[3, 2], [4, 3]];
+    if (ar >= 0.85) return [[2, 2], [3, 3]];
+    if (ar >= 0.62) return [[2, 3], [2, 4]];
+    return [[2, 4], [2, 3]];
+  }
+  function place(items, cols) {
+    const occ = [], out = [];
+    const free = (r, c) => !(occ[r] && occ[r][c]);
+    for (const [w, h, idx] of items) {
+      search: for (let r = 0; ; r++) for (let c = 0; c + w <= cols; c++) {
+        let ok = true;
+        for (let i = 0; i < h && ok; i++) for (let j = 0; j < w && ok; j++) ok = free(r + i, c + j);
+        if (ok) {
+          for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) (occ[r + i] = occ[r + i] || [])[c + j] = 1;
+          out.push({ r, c, w, h, idx }); break search;
+        }
+      }
+    }
+    const rows = Math.max(0, ...out.map(t => t.r + t.h));
+    // Stretch tiles into leftover gaps (down, right, up, left).
+    const setT = (t, r, c) => { (occ[r] = occ[r] || [])[c] = 1; };
+    const range = n => [...Array(n).keys()];
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const t of out) {
+        if (t.r + t.h < rows && range(t.w).every(j => free(t.r + t.h, t.c + j))) { range(t.w).forEach(j => setT(t, t.r + t.h, t.c + j)); t.h++; changed = true; }
+        if (t.c + t.w < cols && range(t.h).every(i => free(t.r + i, t.c + t.w))) { range(t.h).forEach(i => setT(t, t.r + i, t.c + t.w)); t.w++; changed = true; }
+        if (t.r > 0 && range(t.w).every(j => free(t.r - 1, t.c + j))) { t.r--; t.h++; range(t.w).forEach(j => setT(t, t.r, t.c + j)); changed = true; }
+        if (t.c > 0 && range(t.h).every(i => free(t.r + i, t.c - 1))) { t.c--; t.w++; range(t.h).forEach(i => setT(t, t.r + i, t.c)); changed = true; }
+      }
+    }
+    let holes = 0;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (free(r, c)) holes++;
+    return { out, holes };
+  }
+  function pack() {
+    // 12 columns on desktop (about four photos per row), 6 on phones.
+    const cols = narrow.matches ? 6 : 12;
+    grid.style.setProperty('--cols', cols);
+    const figs = [...grid.querySelectorAll('figure')];
+    const opts = figs.map(f => options(+f.dataset.ar, cols));
+    let seed = 7; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    let best = null;
+    for (let trial = 0; trial < 600; trial++) {
+      const pick = opts.map(o => (trial === 0 || rand() < 0.8 ? 0 : 1));
+      const order = figs.map((_, i) => i);
+      if (trial > 0) for (let i = 0; i + 1 < order.length; i++) if (rand() < 0.15) [order[i], order[i + 1]] = [order[i + 1], order[i]];
+      const { out, holes } = place(order.map(i => [...opts[i][pick[i]], i]), cols);
+      const moved = order.reduce((a, v, i) => a + (v !== i), 0);
+      const score = holes * 1000 + pick.reduce((a, k) => a + k, 0) * 2 + moved;
+      if (!best || score < best.score) best = { out, score };
+      if (best.score === 0) break;
+    }
+    best.out.forEach(t => {
+      const i = t.idx;
+      figs[i].style.gridColumn = `${t.c + 1} / span ${t.w}`;
+      figs[i].style.gridRow = `${t.r + 1} / span ${t.h}`;
+    });
+  }
+  narrow.addEventListener('change', pack);
+
+  const lb = document.getElementById('lb');
+  const lbImg = document.getElementById('lb-img');
+  function open(i) {
+    current = (i + shown.length) % shown.length;
+    const p = shown[current];
+    lbImg.src = p.full || p.thumb;
+    lbImg.alt = p.title || '';
+    document.getElementById('lb-title').textContent = p.title || '';
+    document.getElementById('lb-exif').textContent = p.exif || '';
+    lb.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    history.replaceState(null, '', '#' + encodeURIComponent(p.id));
+    // Preload neighbours for smooth arrow navigation.
+    [1, -1].forEach(d => { const n = shown[(current + d + shown.length) % shown.length]; if (n) new Image().src = n.full || n.thumb; });
+  }
+  function close() {
+    lb.classList.remove('open');
+    document.body.style.overflow = '';
+    history.replaceState(null, '', location.pathname);
+  }
+  document.getElementById('lb-close').onclick = close;
+  document.getElementById('lb-prev').onclick = e => { e.stopPropagation(); open(current - 1); };
+  document.getElementById('lb-next').onclick = e => { e.stopPropagation(); open(current + 1); };
+  lb.addEventListener('click', e => { if (e.target === lb || e.target.classList.contains('stage')) close(); });
+  document.addEventListener('keydown', e => {
+    if (!lb.classList.contains('open')) return;
+    if (e.key === 'Escape') close();
+    if (e.key === 'ArrowLeft') open(current - 1);
+    if (e.key === 'ArrowRight') open(current + 1);
+  });
+  // Swipe on touch screens.
+  let x0 = null;
+  lb.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  lb.addEventListener('touchend', e => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    if (Math.abs(dx) > 50) open(current + (dx < 0 ? 1 : -1));
+    x0 = null;
+  });
+
+  render(photos);
+  // Deep link: gallery.html#<photo-id> opens that photo.
+  const hash = decodeURIComponent(location.hash.slice(1));
+  const at = shown.findIndex(p => p.id === hash);
+  if (at >= 0) open(at);
+})();
+</script>
+</body>
+</html>
